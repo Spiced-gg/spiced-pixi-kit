@@ -1,0 +1,6 @@
+node_modules/
+example/dist/
+*.zip
+.ci-local/
+.DS_Store
+/dist/

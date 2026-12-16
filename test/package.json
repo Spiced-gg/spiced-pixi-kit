@@ -1,0 +1,10 @@
+{
+  "name": "spiced-pixi-kit-test",
+  "private": true,
+  "description": "Headless browser check for the example's ?selftest=1. CI only; the kit itself needs none of this.",
+  "type": "module",
+  "license": "MIT",
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

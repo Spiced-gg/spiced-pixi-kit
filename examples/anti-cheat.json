@@ -1,0 +1,6 @@
+{
+  "maxScore": 1000,
+  "rules": [
+    { "action": "example.event", "maxCount": 100, "minIntervalMs": 100 }
+  ]
+}

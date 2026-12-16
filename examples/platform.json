@@ -1,0 +1,7 @@
+{
+  "engine": "pixi",
+  "name": "Spiced Pixi.js Kit Example",
+  "config": {
+    "example_score": 100
+  }
+}

@@ -1,0 +1,97 @@
+# CI for spiced-pixi-kit (SK-121, SK-122; the spiced-phaser-kit pattern): every push and pull request.
+#
+# One job, gates in order: pin check → install → typecheck → members → build →
+# preflight → pack → selftest (headless Chromium).
+# The pin check (KIT-ADR-005) needs nothing but Node, so it runs first and on
+# its own (`if: always()`): it downloads @spiced-gg/dev-tools at the version
+# tools/PIN.json records, checks the tarball's integrity and sha256 against
+# PIN, and diffs every file against tools/. The example is then built with
+# Vite and checked with the vendored tools: preflight on the build folder,
+# then pack with examples/platform.json, which preflights the zip it writes.
+#
+# Every gate runs through scripts/ci_evidence.py (a byte copy of squire's; do
+# not edit it here), which posts this run's gate output to its own
+# ci-evidence issue.
+#
+# RUNNER: `docker` (Forgejo runners), in the official Playwright image (Node
+# and python3 baked in), the same image spiced-dev-tools' CI uses.
+
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: docker
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.1-noble
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Environment
+        run: echo "node $(node --version) / npm $(npm --version) / $(python3 --version)"
+
+      - name: Pin check (tools/ equals the published dev-tools tarball)
+        id: pin
+        if: always()
+        run: python3 scripts/ci_evidence.py run pin-check -- node scripts/pin-check.mjs
+
+      - name: Install example
+        id: install
+        if: always()
+        run: python3 scripts/ci_evidence.py run install -- npm ci --prefix example --no-audit --no-fund
+
+      # SK-122: window.spiced is typed by @spiced-gg/sdk-types; every SDK file
+      # in example/src is `// @ts-check`ed against it.
+      - name: Typecheck example
+        id: typecheck
+        if: always() && steps.install.outcome == 'success'
+        run: python3 scripts/ci_evidence.py run typecheck -- npm run typecheck --prefix example
+
+      # SK-122: every sdk-types member is referenced in example/src, and
+      # sdk-types agrees with the vendored dev-tools SDK table.
+      - name: SDK member coverage
+        id: members
+        if: always() && steps.install.outcome == 'success'
+        run: python3 scripts/ci_evidence.py run members -- node test/members.mjs
+
+      - name: Build example
+        id: build
+        if: always() && steps.install.outcome == 'success'
+        run: python3 scripts/ci_evidence.py run build -- npm run build --prefix example
+
+      - name: Preflight the example build (vendored tools)
+        id: preflight
+        if: always() && steps.build.outcome == 'success'
+        run: python3 scripts/ci_evidence.py run preflight -- node tools/dist/cli.js preflight example/dist
+
+      - name: Pack the example build with platform.json
+        id: pack
+        if: always() && steps.build.outcome == 'success'
+        run: python3 scripts/ci_evidence.py run pack -- node tools/dist/cli.js pack example/dist --manifest examples/platform.json -o example.zip
+
+      # SK-122: serve the build with the vendored tools (mock SDK, spiced.gg's
+      # script policy) and run ?selftest=1 in headless Chromium, signed in and
+      # as a guest: N of N sdk-types members passing, 0 console errors; then
+      # boot the demo both ways, press its Submit score button, 0 console errors.
+      - name: Install selftest runner (Playwright)
+        id: test-install
+        if: always() && steps.build.outcome == 'success'
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: python3 scripts/ci_evidence.py run test-install -- npm ci --prefix test --no-audit --no-fund
+
+      - name: Selftest in headless Chromium
+        id: selftest
+        if: always() && steps.test-install.outcome == 'success'
+        run: python3 scripts/ci_evidence.py run selftest -- node test/selftest.mjs
+
+      - name: CI evidence — post gate output (keep this step last)
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_evidence.py post --own-issue --workflow .forgejo/workflows/ci.yml
